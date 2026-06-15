@@ -1,0 +1,57 @@
+# servers_example.yaml
+# Copy this file to servers.yaml and define your own servers.
+# SSH password comes from SMTP_PASSWORD in email.env (all servers share it).
+#
+# SSH Prerequisites:
+#   Linux:  Install openssh-server, ensure port 22 is reachable
+#   Windows: Install OpenSSH Server optional feature, start sshd service,
+#            allow port 22 in Windows Firewall, set to auto-start
+#
+#   Run this as Administrator on each Windows target:
+#     Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+#     Start-Service sshd
+#     Set-Service -Name sshd -StartupType 'Automatic'
+#     New-NetFirewallRule -DisplayName 'OpenSSH Server (sshd)' `
+#       -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow
+
+servers:
+  - name: web-server-01
+    os_family: linux
+    distro_hint: "Ubuntu 22.04"
+    address: 192.168.1.10
+    ssh_enabled: true
+    ssh_user: myuser                 # defaults to "jenholm" if omitted
+    role: "Primary web server"
+    cpu_hint: "Intel Xeon E-2236"
+    ram_hint_gb: 32
+
+  - name: db-server-01
+    os_family: linux
+    distro_hint: "Debian 12"
+    address: 192.168.1.20
+    ssh_enabled: true
+    ssh_user: myuser
+    role: "PostgreSQL database"
+
+  - name: NAS-01
+    os_family: windows
+    os_version_hint: "Windows Server 2022"
+    address: 192.168.1.30
+    ssh_enabled: true
+    ssh_user: administrator
+    winrm_enabled: false
+    role: "File server / NAS"
+    cpu_hint: "Xeon E-2246G"
+    ram_hint_gb: 64
+
+  - name: dev-box
+    os_family: windows
+    os_version_hint: "Windows 11 Pro"
+    address: 192.168.1.40
+    ssh_enabled: true
+    ssh_user: myuser
+    winrm_enabled: false
+    role: "Development workstation"
+    cpu_hint: "Core i7-13700K"
+    ram_hint_gb: 32
+    # enabled: false   # set to false to exclude from reports

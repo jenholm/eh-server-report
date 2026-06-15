@@ -1,0 +1,22 @@
+disk:
+  green_max_used_percent: 75
+  yellow_max_used_percent: 90
+  red_min_used_percent: 90
+
+backup:
+  green_max_age_hours: 26
+  yellow_max_age_hours: 72
+  red_min_age_hours: 72
+
+ping:
+  count: 1
+  timeout_seconds: 3
+
+ssh:
+  timeout_seconds: 10
+  port: 22
+
+winrm:
+  timeout_seconds: 15
+  port: 5986
+  use_ssl: true

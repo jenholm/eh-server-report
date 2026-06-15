@@ -1,0 +1,23 @@
+# backups_example.yaml
+# Copy this file to backups.yaml and define your own backup monitoring.
+# Marker files are read over SSH from the source server using the
+# same credentials as the server collector (SMTP_PASSWORD).
+
+backups:
+  - name: "Project Alpha"
+    source_server: NAS-01
+    source_path: "D:\\data\\project_alpha\\"
+    method: marker_file
+    # UNC format: \\\\SERVER\\path\\to\\marker.txt
+    # The server name is resolved to an IP via servers.yaml
+    marker_file: "\\\\NAS-01\\C:\\backup_markers\\project_alpha_last_success.txt"
+    marker_user: administrator           # SSH user for reading the marker
+    expected_frequency_hours: 24
+
+  - name: "Database Dumps"
+    source_server: db-server-01
+    source_path: "/var/backups/postgres/"
+    method: marker_file
+    marker_file: "/var/backups/postgres/last_dump.txt"
+    marker_user: myuser
+    expected_frequency_hours: 12
