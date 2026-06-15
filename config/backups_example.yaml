@@ -1,7 +1,8 @@
 # backups_example.yaml
 # Copy this file to backups.yaml and define your own backup monitoring.
-# Marker files are read over SSH from the source server using the
-# same credentials as the server collector (SMTP_PASSWORD).
+# Marker files are read over SSH from the source server.
+# SSH auth defaults to the source server's config in servers.yaml.
+# Per-backup overrides are available with marker_password / marker_key_path.
 
 backups:
   - name: "Project Alpha"
@@ -12,6 +13,8 @@ backups:
     # The server name is resolved to an IP via servers.yaml
     marker_file: "\\\\NAS-01\\C:\\backup_markers\\project_alpha_last_success.txt"
     marker_user: administrator           # SSH user for reading the marker
+    # marker_password: "backup-reader"  # optional per-backup password
+    # marker_key_path: ~/.ssh/backup_key  # optional per-backup key
     expected_frequency_hours: 24
 
   - name: "Database Dumps"

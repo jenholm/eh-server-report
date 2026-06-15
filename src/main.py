@@ -244,9 +244,8 @@ def main():
         report.servers = collect_all(filtered, thresholds)
 
         if args.include_backups:
-            server_lookup = {s["name"]: s["address"] for s in servers_config}
             backups_config = load_yaml("backups.yaml").get("backups", [])
-            report.backups = collect_backup_status(backups_config, thresholds, server_lookup)
+            report.backups = collect_backup_status(backups_config, thresholds, servers_config)
 
         manual_alerts = load_manual_events()
         report.alerts = manual_alerts

@@ -49,7 +49,7 @@ Get-Service sshd
 netstat -an | findstr :22
 ```
 
-All servers must share the same local administrator password (used for SSH auth).
+SSH authentication requires either `ssh_password` or `ssh_key_path` per server in `servers.yaml`. SSH credentials are not read from `email.env`.
 
 ### SMTP / Email
 
@@ -74,25 +74,6 @@ cp config/email_example.env config/email.env
 
 Edit each config file per your environment:
 
-### `config/servers.yaml`
-
-Define each server with its address, OS family, SSH user, and optional metadata:
-
-```yaml
-servers:
-  - name: web-01
-    os_family: linux
-    address: 192.168.1.10
-    ssh_enabled: true
-    ssh_user: myuser
-
-  - name: nas-01
-    os_family: windows
-    address: 192.168.1.20
-    ssh_enabled: true
-    ssh_user: administrator
-```
-
 ### `config/email.env`
 
 ```
@@ -104,7 +85,27 @@ EMAIL_FROM=your-email@gmail.com
 EMAIL_TO=recipient@example.com
 ```
 
-The `SMTP_PASSWORD` is also used as the SSH password for all servers.
+### `config/servers.yaml`
+
+Define each server with its address, OS family, SSH user, and assigned password:
+
+```yaml
+servers:
+  - name: web-01
+    os_family: linux
+    address: 192.168.1.10
+    ssh_enabled: true
+    ssh_user: myuser
+    ssh_password: "your-server-password"
+    # ssh_key_path: ~/.ssh/id_ed25519  # alternate: key-based auth
+
+  - name: nas-01
+    os_family: windows
+    address: 192.168.1.20
+    ssh_enabled: true
+    ssh_user: administrator
+    ssh_password: "nas-password"
+```
 
 ### `config/backups.yaml`
 
@@ -118,6 +119,8 @@ backups:
     method: marker_file
     marker_file: "\\\\nas-01\\C:\\backup_markers\\project_last_success.txt"
     marker_user: administrator
+    # marker_password: "backup-reader"    # optional per-backup credential
+    # marker_key_path: ~/.ssh/backup_key
     expected_frequency_hours: 24
 ```
 
@@ -209,6 +212,7 @@ The generated email looks like this (dark header, server status table, disk usag
 │   ├── collect_linux.py       # Linux SSH collector
 │   ├── collect_windows.py     # Windows SSH collector
 │   ├── collect_backup_status.py  # Backup marker reader
+│   ├── ssh_utils.py              # Shared SSH client management
 │   ├── collect_alerts.py      # Manual event loader
 │   ├── render_email.py        # Jinja2 HTML renderer
 │   ├── send_email.py          # SMTP sender

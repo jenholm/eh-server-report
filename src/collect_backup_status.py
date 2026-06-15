@@ -1,53 +1,7 @@
-import os
 from datetime import datetime, timezone
-from pathlib import Path
-
-import paramiko
-from dotenv import load_dotenv
 
 from src.models import BackupInfo
-
-_SSH_CLIENTS: dict[str, paramiko.SSHClient] = {}
-_SSH_PASSWORD: str | None = None
-
-
-def _get_ssh_password() -> str | None:
-    global _SSH_PASSWORD
-    if _SSH_PASSWORD is not None:
-        return _SSH_PASSWORD
-    env_path = Path(__file__).parent.parent / "config" / "email.env"
-    load_dotenv(env_path)
-    _SSH_PASSWORD = os.getenv("SMTP_PASSWORD")
-    return _SSH_PASSWORD
-
-
-def _get_ssh_client(host: str, username: str, timeout: int = 10) -> paramiko.SSHClient | None:
-    cache_key = f"{username}@{host}"
-    if cache_key in _SSH_CLIENTS:
-        try:
-            transport = _SSH_CLIENTS[cache_key].get_transport()
-            if transport and transport.is_active():
-                return _SSH_CLIENTS[cache_key]
-        except Exception:
-            pass
-        del _SSH_CLIENTS[cache_key]
-
-    password = _get_ssh_password()
-    if not password:
-        return None
-
-    client = paramiko.SSHClient()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    try:
-        client.connect(host, username=username, password=password, timeout=timeout)
-        _SSH_CLIENTS[cache_key] = client
-        return client
-    except Exception:
-        try:
-            client.close()
-        except Exception:
-            pass
-        return None
+from src.ssh_utils import get_ssh_client
 
 
 def _parse_marker_path(path: str) -> tuple[str | None, str | None, str]:
@@ -61,8 +15,11 @@ def _parse_marker_path(path: str) -> tuple[str | None, str | None, str]:
     return None, None, path
 
 
-def _read_marker_ssh(host: str, server_name: str, file_path: str, username: str = "jenholm") -> datetime | None:
-    client = _get_ssh_client(host, username)
+def _read_marker_ssh(host: str, server_name: str, file_path: str,
+                     username: str = "jenholm",
+                     password: str | None = None,
+                     key_path: str | None = None) -> datetime | None:
+    client = get_ssh_client(host, username, password=password, key_path=key_path)
     if client is None:
         return None
     try:
@@ -101,7 +58,21 @@ def _parse_timestamp(content: str) -> datetime | None:
     return None
 
 
-def collect_backup_status(backup_configs: list[dict], thresholds: dict, server_lookup: dict[str, str] | None = None) -> list[BackupInfo]:
+def collect_backup_status(backup_configs: list[dict], thresholds: dict,
+                          servers_config: list[dict] | None = None) -> list[BackupInfo]:
+    # Build lookup maps from server configs
+    server_addr_lookup: dict[str, str] = {}
+    server_auth_lookup: dict[str, dict] = {}
+    if servers_config:
+        for sc in servers_config:
+            name = sc.get("name", "")
+            server_addr_lookup[name] = sc.get("address", name)
+            server_auth_lookup[name] = {
+                "ssh_user": sc.get("ssh_user", "jenholm"),
+                "ssh_password": sc.get("ssh_password"),
+                "ssh_key_path": sc.get("ssh_key_path"),
+            }
+
     backup_thresholds = thresholds.get("backup", {})
     green_max = backup_thresholds.get("green_max_age_hours", 26)
     yellow_max = backup_thresholds.get("yellow_max_age_hours", 72)
@@ -125,11 +96,12 @@ def collect_backup_status(backup_configs: list[dict], thresholds: dict, server_l
             host, server_name, local_path = _parse_marker_path(marker_path)
             if host:
                 # Resolve server name to IP if possible (for SSH)
-                ssh_addr = host
-                if server_lookup:
-                    ssh_addr = server_lookup.get(host, host)
-                marker_user = cfg.get("marker_user", "jenholm")
-                last_time = _read_marker_ssh(ssh_addr, server_name, local_path, marker_user)
+                ssh_addr = server_addr_lookup.get(host, host)
+                marker_user = cfg.get("marker_user") or server_auth_lookup.get(host, {}).get("ssh_user", "jenholm")
+                marker_password = cfg.get("marker_password") or server_auth_lookup.get(host, {}).get("ssh_password")
+                marker_key_path = cfg.get("marker_key_path") or server_auth_lookup.get(host, {}).get("ssh_key_path")
+                last_time = _read_marker_ssh(ssh_addr, server_name, local_path,
+                                             username=marker_user, password=marker_password, key_path=marker_key_path)
             else:
                 last_time = _read_marker_local(marker_path)
 

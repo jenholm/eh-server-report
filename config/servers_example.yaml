@@ -1,6 +1,9 @@
 # servers_example.yaml
 # Copy this file to servers.yaml and define your own servers.
-# SSH password comes from SMTP_PASSWORD in email.env (all servers share it).
+#
+# SSH Authentication:
+#   Each server requires either ssh_password or ssh_key_path.
+#   If neither is set, SSH collection will fail for that server.
 #
 # SSH Prerequisites:
 #   Linux:  Install openssh-server, ensure port 22 is reachable
@@ -20,7 +23,9 @@ servers:
     distro_hint: "Ubuntu 22.04"
     address: 192.168.1.10
     ssh_enabled: true
-    ssh_user: myuser                 # defaults to "jenholm" if omitted
+    ssh_user: myuser
+    ssh_password: "my-server-password"
+    # ssh_key_path: ~/.ssh/id_ed25519  # alternate: key-based auth
     role: "Primary web server"
     cpu_hint: "Intel Xeon E-2236"
     ram_hint_gb: 32
@@ -31,6 +36,7 @@ servers:
     address: 192.168.1.20
     ssh_enabled: true
     ssh_user: myuser
+    ssh_key_path: ~/.ssh/prod_key     # key-based auth (no password needed)
     role: "PostgreSQL database"
 
   - name: NAS-01
@@ -39,6 +45,7 @@ servers:
     address: 192.168.1.30
     ssh_enabled: true
     ssh_user: administrator
+    ssh_password: "nas-password"
     winrm_enabled: false
     role: "File server / NAS"
     cpu_hint: "Xeon E-2246G"
@@ -50,6 +57,7 @@ servers:
     address: 192.168.1.40
     ssh_enabled: true
     ssh_user: myuser
+    ssh_password: "dev-password"
     winrm_enabled: false
     role: "Development workstation"
     cpu_hint: "Core i7-13700K"

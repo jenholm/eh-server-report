@@ -1,57 +1,16 @@
 import os
 import subprocess
-from pathlib import Path
-
-import paramiko
-from dotenv import load_dotenv
 
 from src.models import DiskInfo, ServerStatus
-
-_SSH_CLIENTS: dict[str, paramiko.SSHClient] = {}
-_SSH_PASSWORD: str | None = None
+from src.ssh_utils import get_ssh_client
 
 
-def _get_ssh_password() -> str | None:
-    global _SSH_PASSWORD
-    if _SSH_PASSWORD is not None:
-        return _SSH_PASSWORD
-    env_path = Path(__file__).parent.parent / "config" / "email.env"
-    load_dotenv(env_path)
-    _SSH_PASSWORD = os.getenv("SMTP_PASSWORD")
-    return _SSH_PASSWORD
-
-
-def _get_ssh_client(host: str, username: str, timeout: int = 10) -> paramiko.SSHClient | None:
-    cache_key = f"{username}@{host}"
-    if cache_key in _SSH_CLIENTS:
-        try:
-            transport = _SSH_CLIENTS[cache_key].get_transport()
-            if transport and transport.is_active():
-                return _SSH_CLIENTS[cache_key]
-        except Exception:
-            pass
-        del _SSH_CLIENTS[cache_key]
-
-    password = _get_ssh_password()
-    if not password:
-        return None
-
-    client = paramiko.SSHClient()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    try:
-        client.connect(host, username=username, password=password, timeout=timeout)
-        _SSH_CLIENTS[cache_key] = client
-        return client
-    except Exception:
-        try:
-            client.close()
-        except Exception:
-            pass
-        return None
-
-
-def _run_ssh(host: str, command: str, timeout: int = 10, username: str = "jenholm") -> str | None:
-    client = _get_ssh_client(host, username, timeout)
+def _run_ssh(host: str, command: str, timeout: int = 10,
+             username: str = "jenholm",
+             password: str | None = None,
+             key_path: str | None = None) -> str | None:
+    client = get_ssh_client(host, username, password=password,
+                            key_path=key_path, timeout=timeout)
     if client is None:
         return None
     try:
@@ -189,6 +148,8 @@ def collect_linux_server(server_config: dict, thresholds: dict) -> ServerStatus:
     )
 
     ssh_user = server_config.get("ssh_user", "jenholm")
+    ssh_password = server_config.get("ssh_password")
+    ssh_key_path = server_config.get("ssh_key_path")
 
     ping_ok = _ping_host(host, count=ping_count, timeout=ping_timeout)
     if not ping_ok:
@@ -205,7 +166,7 @@ def collect_linux_server(server_config: dict, thresholds: dict) -> ServerStatus:
         status.errors.append("SSH not enabled in config")
         return status
 
-    os_output = _run_ssh(host, "cat /etc/os-release", ssh_timeout, username=ssh_user)
+    os_output = _run_ssh(host, "cat /etc/os-release", ssh_timeout, username=ssh_user, password=ssh_password, key_path=ssh_key_path)
     if os_output is None:
         status.errors.append("SSH connection failed")
         status.status = "yellow"
@@ -215,15 +176,15 @@ def collect_linux_server(server_config: dict, thresholds: dict) -> ServerStatus:
 
     status.os_name, status.os_version = _parse_os_release(os_output)
 
-    cpu_output = _run_ssh(host, "lscpu", ssh_timeout, username=ssh_user)
+    cpu_output = _run_ssh(host, "lscpu", ssh_timeout, username=ssh_user, password=ssh_password, key_path=ssh_key_path)
     if cpu_output:
         status.cpu = _parse_lscpu(cpu_output)
 
-    free_output = _run_ssh(host, "free -b", ssh_timeout, username=ssh_user)
+    free_output = _run_ssh(host, "free -b", ssh_timeout, username=ssh_user, password=ssh_password, key_path=ssh_key_path)
     if free_output:
         status.ram_total_gb = _parse_free_mem(free_output)
 
-    df_output = _run_ssh(host, "df -B1 -T", ssh_timeout, username=ssh_user)
+    df_output = _run_ssh(host, "df -B1 -T", ssh_timeout, username=ssh_user, password=ssh_password, key_path=ssh_key_path)
     if df_output:
         disks = _parse_df_output(df_output)
         for disk in disks:
@@ -238,7 +199,7 @@ def collect_linux_server(server_config: dict, thresholds: dict) -> ServerStatus:
         status.status = "yellow"
         status.status_text = "Problems"
 
-    failed = _run_ssh(host, "systemctl --failed --no-pager 2>/dev/null", ssh_timeout, username=ssh_user)
+    failed = _run_ssh(host, "systemctl --failed --no-pager 2>/dev/null", ssh_timeout, username=ssh_user, password=ssh_password, key_path=ssh_key_path)
     if failed:
         failed_services = _parse_failed_services(failed)
         if failed_services:
@@ -246,25 +207,25 @@ def collect_linux_server(server_config: dict, thresholds: dict) -> ServerStatus:
 
     jctl = _run_ssh(host,
                     'journalctl -p warning..alert --since "24 hours ago" --no-pager 2>/dev/null',
-                    ssh_timeout, username=ssh_user)
+                    ssh_timeout, username=ssh_user, password=ssh_password, key_path=ssh_key_path)
     if jctl:
         journal_alerts = _parse_journal_alerts(jctl)
         if journal_alerts:
             status.alerts.extend(f"Journal: {a}" for a in journal_alerts[-10:])
 
     dpkg_install = _run_ssh(host, 'grep " install " /var/log/dpkg.log 2>/dev/null | tail -20',
-                            ssh_timeout, username=ssh_user)
+                            ssh_timeout, username=ssh_user, password=ssh_password, key_path=ssh_key_path)
     if dpkg_install:
         for line in _parse_dpkg_log(dpkg_install):
             status.recent_changes.append(f"Installed: {line}")
 
     dpkg_upgrade = _run_ssh(host, 'grep " upgrade " /var/log/dpkg.log 2>/dev/null | tail -20',
-                            ssh_timeout, username=ssh_user)
+                            ssh_timeout, username=ssh_user, password=ssh_password, key_path=ssh_key_path)
     if dpkg_upgrade:
         for line in _parse_dpkg_log(dpkg_upgrade):
             status.recent_changes.append(f"Upgraded: {line}")
 
-    upgradable = _run_ssh(host, "apt list --upgradable 2>/dev/null", ssh_timeout, username=ssh_user)
+    upgradable = _run_ssh(host, "apt list --upgradable 2>/dev/null", ssh_timeout, username=ssh_user, password=ssh_password, key_path=ssh_key_path)
     if upgradable:
         pkgs = _parse_upgradable(upgradable)
         if pkgs:
