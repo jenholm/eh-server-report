@@ -73,7 +73,9 @@ Then set `ssh_key_path: ~/.ssh/eh-report-key` in the server's config.
 You need an SMTP account to send the email. Gmail app passwords work well:
 1. Enable 2FA on your Google account
 2. Generate an [app password](https://myaccount.google.com/apppasswords)
-3. Use that as `SMTP_PASSWORD`
+3. Set `SMTP_PASSWORD` in `config/email.env` to that password
+
+The full variable list expected by `config/email.env` is documented in the [Setup section](#config-emailenv).
 
 ## Setup
 
@@ -94,12 +96,12 @@ Edit each config file per your environment:
 ### `config/email.env`
 
 ```
-SMTP_SERVER=smtp.gmail.com
+SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
-SMTP_USERNAME=your-email@gmail.com
+SMTP_USER=your-email@gmail.com
 SMTP_PASSWORD=your-app-password
-EMAIL_FROM=your-email@gmail.com
-EMAIL_TO=recipient@example.com
+MAIL_FROM=your-email@gmail.com
+MAIL_TO=recipient@example.com
 ```
 
 ### `config/servers.yaml`
@@ -242,7 +244,7 @@ The generated email looks like this (dark header, server status table, disk usag
 │   └── status_email.html.j2
 ├── scripts/
 │   ├── install_cron.sh
-│   └── windows_collector.ps1
+│   └── windows_collector.ps1    # Experimental: manual local-collection helper
 ├── requirements.txt
 ├── LICENSE
 ├── VERSION
