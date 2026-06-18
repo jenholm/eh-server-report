@@ -1,44 +1,46 @@
+import base64
 from datetime import datetime, timezone
 
 from src.models import BackupInfo
 from src.ssh_utils import get_ssh_client
 
 
-def _parse_marker_path(path: str) -> tuple[str | None, str | None, str]:
-    """Returns (host, server_name, local_path) from a marker path.
-    Handles UNC paths like \\\\SERVER\\share\\path and local paths."""
-    if path.startswith("\\\\"):
-        parts = path.split("\\")
-        host = parts[2]
-        local_path = "\\".join(parts[3:])
-        return host, host, local_path
-    return None, None, path
-
-
-def _read_marker_ssh(host: str, server_name: str, file_path: str,
-                     username: str = "jenholm",
-                     password: str | None = None,
-                     key_path: str | None = None) -> datetime | None:
-    client = get_ssh_client(host, username, password=password, key_path=key_path)
+def _get_latest_dir_mtime(host: str, source_path: str, os_family: str,
+                          username: str = "jenholm",
+                          password: str | None = None,
+                          key_path: str | None = None,
+                          timeout: int = 10) -> datetime | None:
+    client = get_ssh_client(host, username, password=password, key_path=key_path,
+                            timeout=timeout)
     if client is None:
         return None
     try:
-        cmd = f'powershell -Command "Get-Content \'{file_path}\' -ErrorAction SilentlyContinue"'
-        stdin, stdout, stderr = client.exec_command(cmd)
+        if os_family == "linux":
+            cmd = (
+                f"find '{source_path}' -type f -printf '%T@\\n' 2>/dev/null "
+                f"| sort -rn | head -1 "
+                f"| while read ts; do date -d \"@$ts\" '+%Y-%m-%d %H:%M:%S'; done"
+            )
+            stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+        else:
+            ps_cmd = (
+                f"$max=[datetime]::MinValue;"
+                f"Get-ChildItem '{source_path}' -Recurse -File -ErrorAction SilentlyContinue "
+                f"| ForEach-Object {{ if ($_.LastWriteTime -gt $max) "
+                f"{{ $max = $_.LastWriteTime }} }};"
+                f"if ($max -gt [datetime]::MinValue) "
+                f"{{ $max.ToString('yyyy-MM-dd HH:mm:ss') }} else {{ '' }}"
+            )
+            encoded = base64.b64encode(ps_cmd.encode("utf-16le")).decode()
+            cmd = f"powershell -EncodedCommand {encoded}"
+            stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+
+        exit_status = stdout.channel.recv_exit_status()
         content = stdout.read().decode("utf-8", errors="replace").strip()
         if not content:
             return None
         return _parse_timestamp(content)
     except Exception:
-        return None
-
-
-def _read_marker_local(path: str) -> datetime | None:
-    try:
-        with open(path, "r") as f:
-            content = f.read().strip()
-        return _parse_timestamp(content)
-    except (FileNotFoundError, PermissionError, OSError):
         return None
 
 
@@ -60,9 +62,9 @@ def _parse_timestamp(content: str) -> datetime | None:
 
 def collect_backup_status(backup_configs: list[dict], thresholds: dict,
                           servers_config: list[dict] | None = None) -> list[BackupInfo]:
-    # Build lookup maps from server configs
     server_addr_lookup: dict[str, str] = {}
     server_auth_lookup: dict[str, dict] = {}
+    server_os_lookup: dict[str, str] = {}
     if servers_config:
         for sc in servers_config:
             name = sc.get("name", "")
@@ -72,6 +74,7 @@ def collect_backup_status(backup_configs: list[dict], thresholds: dict,
                 "ssh_password": sc.get("ssh_password"),
                 "ssh_key_path": sc.get("ssh_key_path"),
             }
+            server_os_lookup[name] = sc.get("os_family", "windows")
 
     backup_thresholds = thresholds.get("backup", {})
     green_max = backup_thresholds.get("green_max_age_hours", 26)
@@ -89,21 +92,20 @@ def collect_backup_status(backup_configs: list[dict], thresholds: dict,
             expected_frequency_hours=cfg.get("expected_frequency_hours", 24),
         )
 
-        method = cfg.get("method", "")
-        marker_path = cfg.get("marker_file", "")
+        source_server = cfg.get("source_server", "")
+        source_path = cfg.get("source_path", "")
 
-        if method == "marker_file" and marker_path:
-            host, server_name, local_path = _parse_marker_path(marker_path)
-            if host:
-                # Resolve server name to IP if possible (for SSH)
-                ssh_addr = server_addr_lookup.get(host, host)
-                marker_user = cfg.get("marker_user") or server_auth_lookup.get(host, {}).get("ssh_user", "jenholm")
-                marker_password = cfg.get("marker_password") or server_auth_lookup.get(host, {}).get("ssh_password")
-                marker_key_path = cfg.get("marker_key_path") or server_auth_lookup.get(host, {}).get("ssh_key_path")
-                last_time = _read_marker_ssh(ssh_addr, server_name, local_path,
-                                             username=marker_user, password=marker_password, key_path=marker_key_path)
-            else:
-                last_time = _read_marker_local(marker_path)
+        if source_server and source_path:
+            ssh_addr = server_addr_lookup.get(source_server, source_server)
+            os_family = server_os_lookup.get(source_server, "windows")
+            auth = server_auth_lookup.get(source_server, {})
+
+            last_time = _get_latest_dir_mtime(
+                ssh_addr, source_path, os_family,
+                username=auth.get("ssh_user", "jenholm"),
+                password=auth.get("ssh_password"),
+                key_path=auth.get("ssh_key_path"),
+            )
 
             if last_time:
                 info.last_success = last_time
@@ -120,10 +122,10 @@ def collect_backup_status(backup_configs: list[dict], thresholds: dict,
                     info.status_text = "Overdue"
             else:
                 info.status = "red"
-                info.status_text = "Unknown / No Marker"
+                info.status_text = "Unable to check directory"
         else:
             info.status = "yellow"
-            info.status_text = "Method Not Configured"
+            info.status_text = "Source not configured"
 
         results.append(info)
 
