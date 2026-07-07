@@ -1,5 +1,7 @@
 import base64
 import json
+import select
+import socket
 import subprocess
 
 from src.models import DiskInfo, ServerStatus
@@ -18,9 +20,18 @@ def _run_ssh(host: str, command: str, timeout: int = 10,
         encoded = base64.b64encode(command.encode("utf-16le")).decode()
         cmd = f"powershell -EncodedCommand {encoded}"
         stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout)
-        exit_status = stdout.channel.recv_exit_status()
-        output = stdout.read().decode("utf-8", errors="replace").strip()
-        return output
+        chan = stdout.channel
+        output = b""
+        deadline = timeout
+        while True:
+            r, w, e = select.select([chan], [], [], deadline)
+            if not r:
+                break
+            data = chan.recv(4096)
+            if not data:
+                break
+            output += data
+        return output.decode("utf-8", errors="replace").strip()
     except Exception:
         return None
 

@@ -1,4 +1,6 @@
 import base64
+import select
+import socket
 from datetime import datetime, timezone
 
 from src.models import BackupInfo
@@ -35,8 +37,19 @@ def _get_latest_dir_mtime(host: str, source_path: str, os_family: str,
             cmd = f"powershell -EncodedCommand {encoded}"
             stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout)
 
-        exit_status = stdout.channel.recv_exit_status()
-        content = stdout.read().decode("utf-8", errors="replace").strip()
+        stdout.channel.settimeout(timeout)
+        chan = stdout.channel
+        output = b""
+        deadline = timeout
+        while True:
+            r, w, e = select.select([chan], [], [], deadline)
+            if not r:
+                break
+            data = chan.recv(4096)
+            if not data:
+                break
+            output += data
+        content = output.decode("utf-8", errors="replace").strip()
         if not content:
             return None
         return _parse_timestamp(content)

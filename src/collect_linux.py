@@ -1,4 +1,6 @@
 import os
+import select
+import socket
 import subprocess
 
 from src.models import DiskInfo, ServerStatus
@@ -15,9 +17,18 @@ def _run_ssh(host: str, command: str, timeout: int = 10,
         return None
     try:
         stdin, stdout, stderr = client.exec_command(command, timeout=timeout)
-        exit_status = stdout.channel.recv_exit_status()
-        output = stdout.read().decode("utf-8", errors="replace").strip()
-        return output
+        chan = stdout.channel
+        output = b""
+        deadline = timeout
+        while True:
+            r, w, e = select.select([chan], [], [], deadline)
+            if not r:
+                break
+            data = chan.recv(4096)
+            if not data:
+                break
+            output += data
+        return output.decode("utf-8", errors="replace").strip()
     except Exception:
         return None
 
